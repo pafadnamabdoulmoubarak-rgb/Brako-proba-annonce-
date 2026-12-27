@@ -53,22 +53,38 @@ def dates_fomc():
     return [pd.Timestamp(d) for d in trouvees]
 
 
-def prochaine_fred(numero):
+# Calendrier 2027 (BLS et Fed, relevé le 21/12/2026) : jours de janvier à décembre
+CALENDRIER = {
+    50: [8, 5, 5, 2, 7, 4, 2, 6, 3, 8, 5, 3],            # NFP
+    10: [13, 11, 10, 13, 12, 10, 14, 11, 14, 14, 10, 10],  # CPI
+    46: [14, 12, 12, 14, 13, 11, 15, 10, 10, 15, 12, 15],  # PPI
+    "FOMC": [27, 0, 17, 28, 0, 9, 28, 0, 15, 27, 17, 0],   # 0 = pas de réunion
+}
+
+
+def date_prevue(numero):
     jour = pd.Timestamp.today().normalize()
-    r = fred("release/dates", release_id=numero, sort_order="asc",
-             include_release_dates_with_no_data="true",
-             realtime_start=f"{jour:%Y-%m-%d}", realtime_end="9999-12-31")
-    futures = [pd.Timestamp(d["date"]) for d in r["release_dates"]]
-    return min((d for d in futures if d >= jour), default=None)
+    dates = (pd.Timestamp(2027, mois, j)
+             for mois, j in enumerate(CALENDRIER[numero], 1) if j)
+    return next((d for d in dates if d >= jour), None)
+
+
+def prochaine_fred(numero):
+    """Date en direct de FRED ; sinon, celle du calendrier inscrit."""
+    jour = pd.Timestamp.today().normalize()
+    try:
+        r = fred("release/dates", release_id=numero, sort_order="asc",
+                 include_release_dates_with_no_data="true",
+                 realtime_start=f"{jour:%Y-%m-%d}", realtime_end="9999-12-31")
+        futures = [pd.Timestamp(d["date"]) for d in r["release_dates"]]
+        directe = min((d for d in futures if d >= jour), default=None)
+    except (RuntimeError, requests.RequestException):
+        directe = None
+    return directe if directe is not None else date_prevue(numero)
 
 
 def prochaine_fomc():
-    # Jours de décision 2027 (calendrier de la Fed du 12/11/2026)
-    jour = pd.Timestamp.today().normalize()
-    prevues = ["2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09",
-               "2027-07-28", "2027-09-15", "2027-11-17"]
-    return next((pd.Timestamp(d) for d in prevues
-                 if pd.Timestamp(d) >= jour), None)
+    return date_prevue("FOMC")
 
 
 def calculer(dates):
